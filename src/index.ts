@@ -467,8 +467,9 @@ function cliNeedsNode(): boolean {
 const SEEN_REF = "refs/ideaspaces/seen";
 
 function setSeenMarker(cwd: string, sha: string): void {
-  // Best-effort: a failed marker update must never break the session.
-  spawnSync("git", ["-C", cwd, "update-ref", SEEN_REF, sha], { encoding: "utf-8" });
+  // Best-effort: a failed marker update must never break the session. The mark is
+  // the extension's own, not the person's commit, so it runs none of the folder's steps.
+  spawnSync("git", ["-C", cwd, "-c", "core.hooksPath=/dev/null", "update-ref", SEEN_REF, sha], { encoding: "utf-8" });
 }
 
 function cli(args: string[], stdin?: string, cwd?: string, signal?: AbortSignal): Promise<CliResult> {

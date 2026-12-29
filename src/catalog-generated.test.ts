@@ -54,10 +54,10 @@ describe("catalog-generated Pi contracts", () => {
   });
   it("uses the shared short wording without protocol or full digest bytes", () => {
     const runtime = { available: true, comparisonComplete: true, version: "0.10.1", digest: AGENT_TOOLS.metadata.digest, changed: [], note: "matching" };
-    expect(renderAgentSurfaceLine(runtime)).toBe("Agent tools: Pi extension 0.1.51 · CLI 0.10.1 · catalog 00eb3df2.");
-    expect(renderAgentSurfaceLine()).toBe("Agent tools: Pi extension 0.1.51 · CLI unknown (no answer in 1.2 s) · catalog 00eb3df2.");
+    expect(renderAgentSurfaceLine(runtime)).toBe("Agent tools: Pi extension 0.1.52 · CLI 0.10.1 · catalog 00eb3df2.");
+    expect(renderAgentSurfaceLine()).toBe("Agent tools: Pi extension 0.1.52 · CLI unknown (no answer in 1.2 s) · catalog 00eb3df2.");
     const drift = { ...runtime, version: "0.11.0", digest: "sha256:7a1b2c3d" + "a".repeat(56) };
-    expect(renderAgentSurfaceLine(drift)).toBe("Agent tools: Pi extension 0.1.51 · CLI 0.11.0 · catalog differs (built 00eb3df2, running 7a1b2c3d); tools keep working. Update the plugin to match.");
+    expect(renderAgentSurfaceLine(drift)).toBe("Agent tools: Pi extension 0.1.52 · CLI 0.11.0 · catalog differs (built 00eb3df2, running 7a1b2c3d); tools keep working. Update the plugin to match.");
     expect(renderAgentSurfaceLine({ ...drift, changed: ["look", "threads.post", "commit", "status (unverified)"] })).toContain("3 tools changed; tools keep working.");
   });
   it("only counts completed, verified comparisons, never a cut-short prefix", async () => {
