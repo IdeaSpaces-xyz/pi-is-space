@@ -68,8 +68,12 @@ function signed(cwd: string): void {
   git(cwd, "update-ref", "refs/heads/main", made);
 }
 
+/** From 2.54 a folder's settings can name a step themselves. Older Git doesn't know them, so the row would show nothing. */
+const [major = 0, minor = 0] = (spawnSync("git", ["--version"], { encoding: "utf8" }).stdout?.match(/\d+/g) ?? []).map(Number);
+const named = major > 2 || (major === 2 && minor >= 54);
+
 /** `make` gives the folder its settings; `plain` is stock Git using them. */
-const rows: { name: string; make: () => void; plain: () => void; again: () => void }[] = [
+const rows: { name: string; named?: boolean; make: () => void; plain: () => void; again: () => void }[] = [
   {
     name: "a file monitor",
     make: () => git(dir, "config", "core.fsmonitor", program),
@@ -93,6 +97,20 @@ const rows: { name: string; make: () => void; plain: () => void; again: () => vo
     make: () => step(dir, "reference-transaction"),
     plain: () => run(dir, "update-ref", "refs/test/one", "HEAD"),
     again: () => {},
+  },
+  {
+    name: "a setting that names a step after the index is written",
+    named: true,
+    make: () => { git(dir, "config", "hook.own=one.command", program); git(dir, "config", "hook.own=one.event", "post-index-change"); stale(dir); },
+    plain: () => git(dir, "status", "--porcelain"),
+    again: () => stale(dir),
+  },
+  {
+    name: "a setting that names a step around references",
+    named: true,
+    make: () => { git(dir, "config", "hook.own=one.command", program); git(dir, "config", "hook.own=one.event", "reference-transaction"); stale(dir); },
+    plain: () => run(dir, "update-ref", "refs/test/one", "HEAD"),
+    again: () => stale(dir),
   },
   {
     name: "a submodule with settings of its own",
@@ -140,7 +158,7 @@ describe.skipIf(process.platform === "win32").each([
   { where: "a Space", space: true },
   { where: "any other folder with Git", space: false },
 ])("starting in $where", ({ space }) => {
-  it.each(rows)("reads it as every other: $name", async ({ make, plain, again }) => {
+  it.each(rows.filter((row) => named || !row.named))("reads it as every other: $name", async ({ make, plain, again }) => {
     repository(dir, space);
     make();
     marked();
