@@ -3,4 +3,4 @@
  * plus package.json. Tests assert package.json agrees; nothing at runtime reads these.
  */
 export const PACKAGE_VERSION = "0.1.52";
-export const CLI_COMMIT = "62238483230e4c09299c9903904c6387aa89f8d9";
+export const CLI_COMMIT = "31b3bfa837260d52bac0bee7a8136d061fd34211";
