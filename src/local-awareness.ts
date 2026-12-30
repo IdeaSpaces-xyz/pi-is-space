@@ -22,6 +22,7 @@ import {
   type MapDepth,
   type RootMapMemberInput,
   type WorkspaceRepository,
+  undeterminedNote,
 } from "@ideaspaces/protocol";
 import { renderKindLine } from "./kind-line.js";
 
@@ -31,6 +32,8 @@ export type CaptureStatus = {
   ahead: number | null;
   behind: number | null;
   dirty: boolean;
+  /** Files whose state isn't known, when there are some: neither changed nor unchanged. */
+  undetermined?: string[];
   untracked_in_tracked_dirs: string[];
   tracked_captures: string[];
 };
@@ -363,6 +366,7 @@ function captureStatus(state: GitState, captures: string[]): CaptureStatus {
     ahead: state.ahead,
     behind: state.behind,
     dirty: state.dirty,
+    ...(state.undetermined ? { undetermined: state.undetermined } : {}),
     untracked_in_tracked_dirs: state.untrackedInTrackedDirs,
     tracked_captures: captures,
   };
@@ -490,7 +494,7 @@ function formatRepoState(state: GitState): string {
   } else if (state.ahead > 0) value = `ahead ${state.ahead}`;
   else if (state.behind > 0) value = `behind ${state.behind}`;
   else value = "synced";
-  return state.dirty ? `${value} · dirty` : value;
+  return [value, ...(state.dirty ? ["dirty"] : []), ...[undeterminedNote(state) ?? []].flat()].join(" · ");
 }
 
 type Settled<T> = { ok: true; value: T } | { ok: false; error: unknown };

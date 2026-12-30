@@ -25,6 +25,7 @@ import { fileURLToPath } from "node:url";
 import {
   findNearestAgent,
   gitState,
+  undeterminedNote,
   inspectMarkdownFile,
   isIdeaspacePath,
   mintChangeId,
@@ -616,7 +617,7 @@ function formatCaptureStatus(status: CaptureStatus): string {
     status.ahead != null || status.behind != null
       ? `remote:  ahead ${status.ahead ?? 0}, behind ${status.behind ?? 0}`
       : "remote:  no upstream",
-    `tree:    ${status.dirty ? "dirty" : "clean"}`,
+    `tree:    ${[...(status.dirty ? ["dirty"] : []), ...[undeterminedNote(status) ?? []].flat()].join("; ") || "clean"}`,
   ];
 
   if (status.untracked_in_tracked_dirs.length) {
@@ -668,6 +669,8 @@ function buildStatusLine(root: string | null, status: CaptureStatus | null): str
 
   if (status.tracked_captures.length) parts.push(`${status.tracked_captures.length} captures`);
   if (status.dirty) parts.push("dirty");
+  const unknown = undeterminedNote(status);
+  if (unknown) parts.push(unknown);
   if (status.ahead != null && status.behind != null && (status.ahead || status.behind)) {
     parts.push(`↑${status.ahead} ↓${status.behind}`);
   }

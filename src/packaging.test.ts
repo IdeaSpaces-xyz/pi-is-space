@@ -26,7 +26,7 @@ describe("packaging", () => {
   it("pins the Content-tail composition in the protocol and CLI", () => {
     expect(pkg.version).toBe(PACKAGE_VERSION);
     expect(pkg.dependencies?.["@ideaspaces/protocol"]).toBe(
-      "github:IdeaSpaces-xyz/ideaspace-protocol#5d4026a8d0dffd71ce5abdc2441d42d3e8e15828",
+      "github:IdeaSpaces-xyz/ideaspace-protocol#364fe8e71d18dfec71ebd4b2cc90ebe7bef34bdf",
     );
     expect(pkg.dependencies?.["@ideaspaces/cli"]).toBe(
       `github:IdeaSpaces-xyz/cli#${CLI_COMMIT}`,

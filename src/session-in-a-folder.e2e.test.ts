@@ -56,6 +56,11 @@ function repository(cwd: string, space: boolean): void {
   git(cwd, "add", ".");
   git(cwd, "commit", "-qm", "initial");
 }
+/** Git passes the folder's Notes through a program its own settings name. */
+function filtered(cwd: string, kind: "clean" | "process", own = program): void {
+  writeFileSync(join(git(cwd, "rev-parse", "--absolute-git-dir"), "info", "attributes"), "*.md filter=own=one\n");
+  git(cwd, "config", `filter.own=one.${kind}`, own);
+}
 /** A signed commit on top, after an earlier session's mark. */
 function signed(cwd: string): void {
   const base = git(cwd, "rev-parse", "HEAD");
@@ -73,7 +78,7 @@ const [major = 0, minor = 0] = (spawnSync("git", ["--version"], { encoding: "utf
 const named = major > 2 || (major === 2 && minor >= 54);
 
 /** `make` gives the folder its settings; `plain` is stock Git using them. */
-const rows: { name: string; named?: boolean; make: () => void; plain: () => void; again: () => void }[] = [
+const rows: { name: string; named?: boolean; /** Asked about the folder: one file's id is made with its filter. */ folder?: boolean; make: () => void; plain: () => void; again: () => void }[] = [
   {
     name: "a file monitor",
     make: () => git(dir, "config", "core.fsmonitor", program),
@@ -128,6 +133,30 @@ const rows: { name: string; named?: boolean; make: () => void; plain: () => void
     plain: () => git(dir, "status", "--porcelain"),
     again: () => stale(join(dir, "inner")),
   },
+  ...(["clean", "process"] as const).map((kind) => ({
+    name: `a filter of its own (${kind})`,
+    folder: true,
+    make: () => { filtered(dir, kind); stale(dir); },
+    plain: () => run(dir, "status", "--porcelain"),
+    again: () => stale(dir),
+  })),
+  {
+    name: "a submodule with a filter of its own",
+    make: () => {
+      const inner = join(dir, "inner");
+      repository(inner, false);
+      git(dir, "-c", "advice.addEmbeddedRepo=false", "add", "inner");
+      writeFileSync(join(dir, ".gitmodules"), '[submodule "inner"]\n\tpath = inner\n\turl = ./inner\n');
+      git(dir, "add", ".gitmodules");
+      git(dir, "commit", "-qm", "inner");
+      filtered(inner, "clean");
+      git(dir, "config", "submodule.inner.ignore", "none");
+      git(dir, "config", "diff.ignoreSubmodules", "none");
+      stale(inner);
+    },
+    plain: () => git(dir, "status", "--porcelain"),
+    again: () => stale(join(dir, "inner")),
+  },
 ];
 
 beforeEach(() => {
@@ -154,11 +183,23 @@ afterEach(() => {
   rmSync(tmp, { recursive: true, force: true });
 });
 
+/** A session that has started, with the extension as it ships. */
+async function session(): Promise<ExtensionRunner> {
+  const agentDir = join(home, "pi-agent");
+  mkdirSync(agentDir);
+  const loaded = await discoverAndLoadExtensions([EXTENSION], dir, agentDir);
+  expect(loaded.errors).toEqual([]);
+  const models = await ModelRuntime.create({ authPath: join(home, "auth.json"), modelsPath: null, allowModelNetwork: false });
+  const runner = new ExtensionRunner(loaded.extensions, loaded.runtime, dir, SessionManager.inMemory(), new ModelRegistry(models));
+  await runner.emit({ type: "session_start", reason: "startup" });
+  return runner;
+}
+
 describe.skipIf(process.platform === "win32").each([
   { where: "a Space", space: true },
   { where: "any other folder with Git", space: false },
 ])("starting in $where", ({ space }) => {
-  it.each(rows.filter((row) => named || !row.named))("reads it as every other: $name", async ({ make, plain, again }) => {
+  it.each(rows.filter((row) => named || !row.named))("reads it as every other: $name", async ({ make, plain, again, folder }) => {
     repository(dir, space);
     make();
     marked();
@@ -167,19 +208,69 @@ describe.skipIf(process.platform === "win32").each([
     again();
     marked();
 
-    const agentDir = join(home, "pi-agent");
-    mkdirSync(agentDir);
-    const loaded = await discoverAndLoadExtensions([EXTENSION], dir, agentDir);
-    expect(loaded.errors).toEqual([]);
-    const models = await ModelRuntime.create({ authPath: join(home, "auth.json"), modelsPath: null, allowModelNetwork: false });
-    const runner = new ExtensionRunner(loaded.extensions, loaded.runtime, dir, SessionManager.inMemory(), new ModelRegistry(models));
-    await runner.emit({ type: "session_start", reason: "startup" });
+    const runner = await session();
     const prompt = await runner.emitBeforeAgentStart("orient", undefined, "base prompt", { cwd: dir } as never);
     expect(prompt?.systemPrompt).toContain("[IdeaSpaces Awareness]");
-    const status = await runner.getToolDefinition("is_status")!.execute("one", { path: "note.md" }, undefined, undefined, runner.createContext());
-    expect(JSON.stringify(status.content)).toContain("in_tracked");
+    const status = await runner.getToolDefinition("is_status")!.execute("one", folder ? {} : { path: "note.md" }, undefined, undefined, runner.createContext());
+    expect(JSON.stringify(status.content)).toContain(folder ? "untracked_in_tracked_dirs" : "in_tracked");
     await runner.emit({ type: "session_shutdown", reason: "quit" });
     expect(marked()).toBe(false);
     expect(git(dir, "rev-parse", SEEN)).toBe(git(dir, "rev-parse", "HEAD"));
+  }, 30_000);
+});
+
+describe.skipIf(process.platform === "win32")("a Space whose own settings name a filter", () => {
+  let own: string;
+  const call = async (runner: ExtensionRunner, name: string, input: object) => {
+    const answer = await runner.getToolDefinition(name)!.execute("one", input as never, undefined, undefined, runner.createContext());
+    return (answer.content as { text: string }[]).map(({ text }) => text).join("\n");
+  };
+  beforeEach(() => {
+    repository(dir, true);
+    writeFileSync(join(dir, "note.md"), "plain 1\n");
+    git(dir, "commit", "-qam", "plain");
+    // It keeps the file in another form, as one that encrypts does.
+    own = join(tmp, "own.sh");
+    writeFileSync(own, `#!/bin/sh\necho ran >> "${marker}"\nsed s/plain/kept/\n`);
+    chmodSync(own, 0o755);
+    filtered(dir, "clean", own);
+    writeFileSync(join(dir, "note.md"), "plain 2\n");
+    marked();
+  });
+
+  it("says couldn't tell for its files, never changed or unchanged", async () => {
+    const runner = await session();
+    expect(await call(runner, "is_status", {})).toContain('"undetermined"');
+    expect(marked()).toBe(false);
+  }, 30_000);
+  it("what is written and committed in that session has gone through the filter", async () => {
+    const runner = await session();
+    const { sha } = JSON.parse(await call(runner, "is_status", { path: "note.md" }));
+    await call(runner, "is_write", { path: "note.md", content: "plain 3\n", if_match: sha });
+    expect(git(dir, "show", ":note.md")).toContain("kept 3");
+    await call(runner, "is_status", {});
+    await call(runner, "is_commit", { message: "saved", paths: ["note.md"] });
+    expect(git(dir, "show", "HEAD:note.md")).toContain("kept 3");
+    expect(marked()).toBe(true);
+  }, 30_000);
+  it("one from the person's own settings still runs", async () => {
+    git(dir, "config", "--unset-all", "filter.own=one.clean");
+    writeFileSync(join(home, ".gitconfig"), `[filter "own=one"]\n\tclean = ${own}\n`);
+    const apart = process.env.GIT_CONFIG_GLOBAL;
+    delete process.env.GIT_CONFIG_GLOBAL;
+    try {
+      const runner = await session();
+      const said = JSON.parse(await call(runner, "is_status", {}));
+      expect(said).toMatchObject({ dirty: true });
+      expect(said).not.toHaveProperty("undetermined");
+      expect(marked()).toBe(true);
+      // Unless the folder names steps that the person's own filter would take.
+      git(dir, "config", "lfs.extension.one.clean", "true");
+      marked();
+      expect(JSON.parse(await call(runner, "is_status", {}))).toMatchObject({ dirty: false, undetermined: ["note.md"] });
+      expect(marked()).toBe(false);
+    } finally {
+      if (apart !== undefined) process.env.GIT_CONFIG_GLOBAL = apart;
+    }
   }, 30_000);
 });
