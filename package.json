@@ -43,8 +43,8 @@
     "check:tools": "node scripts/generate-tools.mjs --check"
   },
   "dependencies": {
-    "@ideaspaces/cli": "github:IdeaSpaces-xyz/cli#a3d7282a290b7ee3259d64c98631890b59be116a",
-    "@ideaspaces/protocol": "github:IdeaSpaces-xyz/ideaspace-protocol#364fe8e71d18dfec71ebd4b2cc90ebe7bef34bdf",
+    "@ideaspaces/cli": "github:IdeaSpaces-xyz/cli#62238483230e4c09299c9903904c6387aa89f8d9",
+    "@ideaspaces/protocol": "github:IdeaSpaces-xyz/ideaspace-protocol#34fb39c2a5c5e945f1c623db1803c1a46734ecc5",
     "yaml": "2.9.0"
   },
   "peerDependencies": {
