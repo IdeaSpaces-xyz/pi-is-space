@@ -6,7 +6,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSy
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const EXTENSION = join(dirname(fileURLToPath(import.meta.url)), "index.ts");
 const SEEN = "refs/ideaspaces/seen";
@@ -68,6 +68,25 @@ function oddlyNamed(cwd: string, kind: "clean" | "process"): void {
   writeFileSync(config, Buffer.concat([readFileSync(config), Buffer.from('[filter "'), name, Buffer.from(`"]\n\t${kind} = ${program}\n`)]));
   writeFileSync(join(cwd, ".git", "info", "attributes"), Buffer.concat([Buffer.from("*.md filter="), name, Buffer.from("\n")]));
 }
+/** A program wherever a setting can name one, a file that is staged and one that is changed. */
+function everywhere(cwd: string): void {
+  for (const file of ["staged.md", "changed.md"]) writeFileSync(join(cwd, file), "# One\n");
+  git(cwd, "add", ".");
+  git(cwd, "commit", "-qm", "more");
+  writeFileSync(join(cwd, "staged.md"), "# Two\n");
+  git(cwd, "add", "staged.md");
+  writeFileSync(join(cwd, "changed.md"), "# Two\n");
+  for (const key of ["core.fsmonitor", "core.editor", "sequence.editor", "core.pager", "pager.log", "pager.diff", "pager.status", "core.askPass", "core.sshCommand", "core.gitProxy", "core.alternateRefsCommand", "credential.helper",
+    "diff.external", "diff.own.command", "diff.own.textconv", "difftool.own.cmd", "mergetool.own.cmd", "merge.own.driver", "gpg.program", "gpg.ssh.program", "gpg.x509.program", "gpg.ssh.defaultKeyCommand",
+    "interactive.diffFilter", "trailer.own.command", "trailer.own.cmd", "uploadpack.packObjectsHook", "remote.origin.uploadpack", "remote.origin.vcs", "browser.own.cmd", "tar.own.command"]) git(cwd, "config", key, program);
+  for (const [key, value] of [["diff.trustExitCode", "true"], ["diff.own.trustExitCode", "true"], ["diff.tool", "own"], ["merge.tool", "own"], ["web.browser", "own"], ["log.showSignature", "true"], ["commit.gpgSign", "true"],
+    ["alias.status", `!${program}`], ["alias.diff", `!${program}`], ["remote.origin.url", `ext::${program}`], ["protocol.ext.allow", "always"], ["status.submoduleSummary", "true"]] as const) git(cwd, "config", key, value);
+  for (const name of ["post-index-change", "reference-transaction", "pre-auto-gc", "post-checkout"]) {
+    step(cwd, name);
+    git(cwd, "config", `hook.ć-${name}.command`, program);
+    git(cwd, "config", `hook.ć-${name}.event`, name);
+  }
+}
 /** A signed commit on top, after an earlier session's mark. */
 function signed(cwd: string): void {
   const base = git(cwd, "rev-parse", "HEAD");
@@ -83,6 +102,10 @@ function signed(cwd: string): void {
 /** From 2.54 a folder's settings can name a step themselves. Older Git doesn't know them, so the row would show nothing. */
 const [major = 0, minor = 0] = (spawnSync("git", ["--version"], { encoding: "utf8" }).stdout?.match(/\d+/g) ?? []).map(Number);
 const named = major > 2 || (major === 2 && minor >= 54);
+
+/** Git goes by the language it runs in, so rows with names that are hard to read set it themselves. Where a machine doesn't have one, Git takes `C`. */
+const LANGUAGES = process.platform === "darwin" ? ["C", "en_US.UTF-8", "ja_JP.SJIS"] : ["C", "C.UTF-8", "en_US.UTF-8"];
+afterEach(() => { vi.unstubAllEnvs(); });
 
 /** `make` gives the folder its settings; `plain` is stock Git using them. */
 const rows: { name: string; named?: boolean; /** Asked about the folder: one file's id is made with its filter. */ folder?: boolean; make: () => void; plain: () => void; again: () => void }[] = [
@@ -147,13 +170,20 @@ const rows: { name: string; named?: boolean; /** Asked about the folder: one fil
     plain: () => run(dir, "status", "--porcelain"),
     again: () => stale(dir),
   })),
-  ...(["clean", "process"] as const).map((kind) => ({
-    name: `a filter whose name isn't UTF-8 (${kind})`,
+  ...LANGUAGES.flatMap((language) => (["clean", "process"] as const).map((kind) => ({
+    name: `a filter whose name isn't UTF-8 (${kind}, ${language})`,
     folder: true,
-    make: () => { oddlyNamed(dir, kind); stale(dir); },
+    make: () => { vi.stubEnv("LC_ALL", language); oddlyNamed(dir, kind); stale(dir); },
     plain: () => run(dir, "status", "--porcelain"),
     again: () => stale(dir),
-  })),
+  }))),
+  ...LANGUAGES.flatMap((language) => ["", ", and a filter whose name isn't UTF-8"].map((odd) => ({
+    name: `a program wherever a setting can name one${odd} (${language})`,
+    folder: true,
+    make: () => { vi.stubEnv("LC_ALL", language); everywhere(dir); if (odd) oddlyNamed(dir, "clean"); stale(dir); },
+    plain: () => run(dir, "diff", "--cached", "--quiet"),
+    again: () => stale(dir),
+  }))),
   {
     name: "a submodule with a filter of its own",
     make: () => {

@@ -470,11 +470,14 @@ const SEEN_REF = "refs/ideaspaces/seen";
 /**
  * The environment for that mark: from Git 2.54 a setting can name a step too, and here each is off by its name, after
  * the settings the caller already has. 2.54 has only the names; later ones also have the events given beside it.
+ * They are picked by our own pattern: a search by Git goes by the language it runs in, and there it passes over a name
+ * it can't read. Nothing where they can't all be read, and then there is no mark.
  */
-function namedStepsOff(repoRoot: string): NodeJS.ProcessEnv {
+function namedStepsOff(repoRoot: string): NodeJS.ProcessEnv | undefined {
   const env = { ...process.env };
-  const found = spawnSync("git", ["-C", repoRoot, "config", "-z", "--name-only", "--get-regexp", "^hook\\..*\\.(command|event)$"], { encoding: "utf-8" });
-  const names = new Set((found.stdout ?? "").split("\0").filter(Boolean).map((key) => key.slice("hook.".length, key.lastIndexOf("."))));
+  const found = spawnSync("git", ["-C", repoRoot, "config", "-z", "--list", "--name-only"], { encoding: "utf-8", timeout: 5_000, maxBuffer: 16 * 1024 * 1024 });
+  if (found.status !== 0) return undefined;
+  const names = new Set(found.stdout.split("\0").filter((key) => /^hook\..*\.(command|event)$/s.test(key)).map((key) => key.slice("hook.".length, key.lastIndexOf("."))));
   let count = /^\d+$/.test(env.GIT_CONFIG_COUNT ?? "") ? Number(env.GIT_CONFIG_COUNT) : 0;
   for (const name of names) {
     env[`GIT_CONFIG_KEY_${count}`] = `hook.${name}.enabled`;
@@ -492,7 +495,8 @@ const MARK_SETTINGS = [
 function setSeenMarker(cwd: string, sha: string): void {
   // Best-effort: a failed marker update must never break the session. The mark is
   // the extension's own, not the person's commit, so it runs none of the folder's steps.
-  spawnSync("git", ["-C", cwd, ...MARK_SETTINGS, "update-ref", SEEN_REF, sha], { env: namedStepsOff(cwd), encoding: "utf-8" });
+  const env = namedStepsOff(cwd);
+  if (env) spawnSync("git", ["-C", cwd, ...MARK_SETTINGS, "update-ref", SEEN_REF, sha], { env, encoding: "utf-8" });
 }
 
 function cli(args: string[], stdin?: string, cwd?: string, signal?: AbortSignal): Promise<CliResult> {
