@@ -472,6 +472,7 @@ const SEEN_REF = "refs/ideaspaces/seen";
  * the settings the caller already has. 2.54 has only the names; later ones also have the events given beside it.
  * They are picked by our own pattern: a search by Git goes by the language it runs in, and there it passes over a name
  * it can't read. Nothing where they can't all be read, and then there is no mark.
+ * TODO(#131): one helper for this in the protocol.
  */
 function namedStepsOff(repoRoot: string): NodeJS.ProcessEnv | undefined {
   const env = { ...process.env };
@@ -496,7 +497,7 @@ function setSeenMarker(cwd: string, sha: string): void {
   // Best-effort: a failed marker update must never break the session. The mark is
   // the extension's own, not the person's commit, so it runs none of the folder's steps.
   const env = namedStepsOff(cwd);
-  if (env) spawnSync("git", ["-C", cwd, ...MARK_SETTINGS, "update-ref", SEEN_REF, sha], { env, encoding: "utf-8" });
+  if (env) spawnSync("git", ["-C", cwd, ...MARK_SETTINGS, "update-ref", SEEN_REF, sha], { env, encoding: "utf-8", timeout: 5_000 });
 }
 
 function cli(args: string[], stdin?: string, cwd?: string, signal?: AbortSignal): Promise<CliResult> {
