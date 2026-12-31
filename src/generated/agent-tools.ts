@@ -5,15 +5,15 @@ export const AGENT_TOOLS = {
     "version": 1,
     "digest": "sha256:00eb3df229670b242349420f3776066054c1606bc17b4ab49c2b684525d2184b",
     "cli": {
-      "version": "0.10.1",
-      "commit": "52e9967acc281783a3c6080bfa299a9bb465fbe6"
+      "version": "0.10.2",
+      "commit": "5a426855b836235e2ae62163d64876a123d7a6f1"
     },
     "protocol": {
       "version": "0.32.0",
-      "commit": "916ae9ffb2733295b04b192abc29cf3fe1b736c6"
+      "commit": "dc75057bea67f0ea5c17c2ec1ab13968cd63695e"
     },
     "wrapper": {
-      "version": "0.1.51"
+      "version": "0.1.52"
     }
   },
   "tools": {

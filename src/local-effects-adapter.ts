@@ -33,10 +33,13 @@ export function localEffectGitEnvironment(
   return env;
 }
 
+/** Every call starts with these, so it goes the same way in every folder. A commit still runs the person's own steps. */
+const CALL_SETTINGS = ["-c", "core.fsmonitor=false", "-c", "log.showSignature=false"] as const;
+
 /** Pi-owned stock-Git capability. It never uses a shell or platform client. */
 export const localEffectGitRunner: LocalGitRunner = async (root, args) =>
   new Promise<LocalGitResult>((done) => {
-    const proc = spawn("git", [...args], {
+    const proc = spawn("git", [...CALL_SETTINGS, ...args], {
       cwd: root,
       env: localEffectGitEnvironment(),
       stdio: ["ignore", "pipe", "pipe"],

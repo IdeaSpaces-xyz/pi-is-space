@@ -25,6 +25,7 @@ import { fileURLToPath } from "node:url";
 import {
   findNearestAgent,
   gitState,
+  undeterminedNote,
   inspectMarkdownFile,
   isIdeaspacePath,
   mintChangeId,
@@ -466,9 +467,38 @@ function cliNeedsNode(): boolean {
 // view. (Replaces the old shared session-state file.)
 const SEEN_REF = "refs/ideaspaces/seen";
 
+/**
+ * The environment for that mark: from Git 2.54 a setting can name a step too, and here each is off by its name, after
+ * the settings the caller already has. 2.54 has only the names; later ones also have the events given beside it.
+ * They are picked by our own pattern: a search by Git goes by the language it runs in, and there it passes over a name
+ * it can't read. Nothing where they can't all be read, and then there is no mark.
+ * TODO(#131): one helper for this in the protocol.
+ */
+function namedStepsOff(repoRoot: string): NodeJS.ProcessEnv | undefined {
+  const env = { ...process.env };
+  const found = spawnSync("git", ["-C", repoRoot, "config", "-z", "--list", "--name-only"], { encoding: "utf-8", timeout: 5_000, maxBuffer: 16 * 1024 * 1024 });
+  if (found.status !== 0) return undefined;
+  const names = new Set(found.stdout.split("\0").filter((key) => /^hook\..*\.(command|event)$/s.test(key)).map((key) => key.slice("hook.".length, key.lastIndexOf("."))));
+  if ([...names].some((name) => name.includes("\uFFFD"))) return undefined;
+  let count = /^\d+$/.test(env.GIT_CONFIG_COUNT ?? "") ? Number(env.GIT_CONFIG_COUNT) : 0;
+  for (const name of names) {
+    env[`GIT_CONFIG_KEY_${count}`] = `hook.${name}.enabled`;
+    env[`GIT_CONFIG_VALUE_${count}`] = "false";
+    count += 1;
+  }
+  if (count) env.GIT_CONFIG_COUNT = String(count);
+  return env;
+}
+
+const MARK_SETTINGS = [
+  "-c", "core.hooksPath=/dev/null", "-c", "hook.post-index-change.enabled=false", "-c", "hook.reference-transaction.enabled=false",
+];
+
 function setSeenMarker(cwd: string, sha: string): void {
-  // Best-effort: a failed marker update must never break the session.
-  spawnSync("git", ["-C", cwd, "update-ref", SEEN_REF, sha], { encoding: "utf-8" });
+  // Best-effort: a failed marker update must never break the session. The mark is
+  // the extension's own, not the person's commit, so it runs none of the folder's steps.
+  const env = namedStepsOff(cwd);
+  if (env) spawnSync("git", ["-C", cwd, ...MARK_SETTINGS, "update-ref", SEEN_REF, sha], { env, encoding: "utf-8", timeout: 5_000 });
 }
 
 function cli(args: string[], stdin?: string, cwd?: string, signal?: AbortSignal): Promise<CliResult> {
@@ -593,7 +623,7 @@ function formatCaptureStatus(status: CaptureStatus): string {
     status.ahead != null || status.behind != null
       ? `remote:  ahead ${status.ahead ?? 0}, behind ${status.behind ?? 0}`
       : "remote:  no upstream",
-    `tree:    ${status.dirty ? "dirty" : "clean"}`,
+    `tree:    ${[...(status.dirty ? ["dirty"] : []), ...[undeterminedNote(status) ?? []].flat()].join("; ") || "clean"}`,
   ];
 
   if (status.untracked_in_tracked_dirs.length) {
@@ -645,6 +675,8 @@ function buildStatusLine(root: string | null, status: CaptureStatus | null): str
 
   if (status.tracked_captures.length) parts.push(`${status.tracked_captures.length} captures`);
   if (status.dirty) parts.push("dirty");
+  const unknown = undeterminedNote(status);
+  if (unknown) parts.push(unknown);
   if (status.ahead != null && status.behind != null && (status.ahead || status.behind)) {
     parts.push(`↑${status.ahead} ↓${status.behind}`);
   }
