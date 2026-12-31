@@ -479,6 +479,7 @@ function namedStepsOff(repoRoot: string): NodeJS.ProcessEnv | undefined {
   const found = spawnSync("git", ["-C", repoRoot, "config", "-z", "--list", "--name-only"], { encoding: "utf-8", timeout: 5_000, maxBuffer: 16 * 1024 * 1024 });
   if (found.status !== 0) return undefined;
   const names = new Set(found.stdout.split("\0").filter((key) => /^hook\..*\.(command|event)$/s.test(key)).map((key) => key.slice("hook.".length, key.lastIndexOf("."))));
+  if ([...names].some((name) => name.includes("\uFFFD"))) return undefined;
   let count = /^\d+$/.test(env.GIT_CONFIG_COUNT ?? "") ? Number(env.GIT_CONFIG_COUNT) : 0;
   for (const name of names) {
     env[`GIT_CONFIG_KEY_${count}`] = `hook.${name}.enabled`;

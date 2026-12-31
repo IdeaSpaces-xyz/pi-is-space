@@ -263,6 +263,19 @@ describe.skipIf(process.platform === "win32").each([
   }, 30_000);
 });
 
+describe.skipIf(process.platform === "win32")("a Space with a step whose name can't be read", () => {
+  it.each(LANGUAGES)("gets no last-seen mark (%s)", async (language) => {
+    vi.stubEnv("LC_ALL", language);
+    repository(dir, true);
+    const config = join(dir, ".git", "config");
+    writeFileSync(config, Buffer.concat([readFileSync(config), Buffer.from('[hook "'), Buffer.from([0x6f, 0xff, 0x6e]), Buffer.from(`"]\n\tcommand = ${program}\n\tevent = reference-transaction\n`)]));
+    const runner = await session();
+    await runner.emit({ type: "session_shutdown", reason: "quit" });
+    expect(marked()).toBe(false);
+    expect(run(dir, "rev-parse", "--verify", "--quiet", SEEN).stdout).toBe("");
+  }, 30_000);
+});
+
 describe.skipIf(process.platform === "win32")("a Space whose own settings name a filter", () => {
   let own: string;
   const call = async (runner: ExtensionRunner, name: string, input: object) => {
